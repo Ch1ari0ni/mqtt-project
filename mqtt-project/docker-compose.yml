@@ -1,0 +1,63 @@
+version: '3.8'
+
+services:
+  mqtt-broker:
+    image: eclipse-mosquitto:2.0.20
+    container_name: mqtt-broker
+    ports:
+      - "1883:1883"   # MQTT normal
+      - "8883:8883"   # MQTT com TLS (se configurado no mosquitto.conf)
+    volumes:
+      # Configuração principal editável
+      - ./mosquitto/config/mosquitto.conf:/mosquitto/config/mosquitto.conf
+      # Arquivos de autenticação
+      - ./mosquitto/config/password.txt:/mosquitto/config/password.txt
+      - ./mosquitto/config/acl_file:/mosquitto/config/acl_file
+      # Persistência de dados e logs
+      - mosquitto_data:/mosquitto/data
+      - mosquitto_log:/mosquitto/log
+      # (opcional) se for usar TLS
+      # - ./mosquitto/certs:/mosquitto/certs
+    restart: unless-stopped
+    networks:
+      - mqtt_network
+
+  temperature-sensor-1:
+    build:
+      context: .
+      dockerfile: Dockerfile.temperature-sensor-1
+    container_name: temperature-sensor-1
+    depends_on:
+      - mqtt-broker
+    environment:
+      BROKER_HOST: mqtt-broker
+      BROKER_PORT: "1883"
+      TOPIC: sensor/temperature
+      INTERVAL_SECONDS: "5"
+      QOS: "0"
+      RETAIN: "false"
+      MQTT_USER: "usuario1"
+      MQTT_PASSWORD: "123"
+    restart: unless-stopped
+    networks:
+      - mqtt_network
+
+  mqtt-subscriber:
+    image: eclipse-mosquitto:2.0.20
+    container_name: mqtt-subscriber
+    depends_on:
+      - mqtt-broker
+    command: >
+      sh -c "mosquitto_sub -h mqtt-broker -t sensor/# -v -u usuario1 -P 123"
+    networks:
+      - mqtt_network
+    restart: unless-stopped
+
+networks:
+  mqtt_network:
+    name: mqtt_network
+    driver: bridge
+
+volumes:
+  mosquitto_data:
+  mosquitto_log:
